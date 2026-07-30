@@ -1,0 +1,1457 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>WorkTime Pro — Учёт рабочего времени</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        :root {
+            --bg: #0f0f1a;
+            --surface: #1a1a2e;
+            --surface-light: #252540;
+            --text: #e0e0ff;
+            --text-muted: #8888aa;
+            --accent: #6366f1;
+            --accent-glow: rgba(99, 102, 241, 0.3);
+            --green: #22c55e;
+            --green-glow: rgba(34, 197, 94, 0.3);
+            --red: #ef4444;
+            --red-glow: rgba(239, 68, 68, 0.3);
+            --gold: #fbbf24;
+            --gold-glow: rgba(251, 191, 36, 0.3);
+            --border: rgba(255,255,255,0.08);
+            --radius: 16px;
+            --shadow: 0 8px 32px rgba(0,0,0,0.4);
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            background: var(--bg);
+            color: var(--text);
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            min-height: 100vh;
+            overflow-x: hidden;
+            padding-bottom: 80px;
+        }
+
+        /* Header */
+        .header {
+            background: linear-gradient(135deg, var(--surface) 0%, var(--surface-light) 100%);
+            padding: 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            backdrop-filter: blur(20px);
+        }
+
+        .header-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+        }
+
+        .logo { font-size: 20px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+        .logo-icon { font-size: 24px; }
+
+        .live-clock {
+            font-size: 32px;
+            font-weight: 200;
+            letter-spacing: 2px;
+            font-variant-numeric: tabular-nums;
+            text-align: center;
+            color: var(--text);
+            text-shadow: 0 0 20px var(--accent-glow);
+        }
+
+        .live-date {
+            text-align: center;
+            color: var(--text-muted);
+            font-size: 13px;
+            margin-top: 4px;
+            text-transform: capitalize;
+        }
+
+        /* Navigation */
+        .nav {
+            display: flex;
+            gap: 8px;
+            padding: 12px 16px;
+            overflow-x: auto;
+            scrollbar-width: none;
+            background: var(--bg);
+            border-bottom: 1px solid var(--border);
+            position: sticky;
+            top: 108px;
+            z-index: 99;
+        }
+        .nav::-webkit-scrollbar { display: none; }
+
+        .nav-btn {
+            flex-shrink: 0;
+            padding: 8px 16px;
+            border-radius: 20px;
+            border: 1px solid var(--border);
+            background: var(--surface);
+            color: var(--text-muted);
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.3s;
+            white-space: nowrap;
+        }
+        .nav-btn.active {
+            background: var(--accent);
+            color: white;
+            border-color: var(--accent);
+            box-shadow: 0 0 15px var(--accent-glow);
+        }
+
+        /* Sections */
+        .section { display: none; padding: 16px; max-width: 600px; margin: 0 auto; }
+        .section.active { display: block; animation: fadeIn 0.3s ease; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+        /* Cards */
+        .card {
+            background: linear-gradient(135deg, var(--surface) 0%, var(--surface-light) 100%);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 20px;
+            margin-bottom: 16px;
+            box-shadow: var(--shadow);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .card::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0;
+            height: 3px;
+            background: linear-gradient(90deg, var(--accent), transparent);
+        }
+
+        .card-title {
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: var(--text-muted);
+            margin-bottom: 12px;
+        }
+
+        .big-number {
+            font-size: 36px;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .status-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 14px;
+            border-radius: 20px;
+            font-size: 14px;
+            font-weight: 600;
+            margin-bottom: 16px;
+        }
+        .status-badge.online {
+            background: rgba(34, 197, 94, 0.15);
+            color: var(--green);
+            border: 1px solid rgba(34, 197, 94, 0.3);
+            box-shadow: 0 0 15px var(--green-glow);
+        }
+        .status-badge.offline {
+            background: rgba(239, 68, 68, 0.15);
+            color: var(--red);
+            border: 1px solid rgba(239, 68, 68, 0.3);
+        }
+        .pulse {
+            width: 8px; height: 8px;
+            border-radius: 50%;
+            background: currentColor;
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.5; transform: scale(1.2); }
+        }
+
+        /* Earnings Display */
+        .earnings-display {
+            text-align: center;
+            padding: 30px 20px;
+        }
+        .earnings-label { font-size: 13px; color: var(--text-muted); margin-bottom: 8px; }
+        .earnings-value {
+            font-size: 48px;
+            font-weight: 800;
+            background: linear-gradient(135deg, var(--gold), #f59e0b);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            text-shadow: none;
+            filter: drop-shadow(0 0 20px var(--gold-glow));
+            font-variant-numeric: tabular-nums;
+        }
+        .earnings-rate { font-size: 14px; color: var(--text-muted); margin-top: 8px; }
+
+        /* Timer */
+        .timer-display {
+            text-align: center;
+            font-size: 24px;
+            font-weight: 300;
+            color: var(--text);
+            font-variant-numeric: tabular-nums;
+            margin: 12px 0;
+        }
+
+        /* Action Buttons */
+        .action-buttons {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+        .btn {
+            padding: 16px;
+            border-radius: var(--radius);
+            border: none;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+        .btn:active { transform: scale(0.96); }
+        .btn-in {
+            background: linear-gradient(135deg, var(--green), #16a34a);
+            color: white;
+            box-shadow: 0 4px 20px var(--green-glow);
+        }
+        .btn-in:hover { box-shadow: 0 6px 30px var(--green-glow); }
+        .btn-out {
+            background: linear-gradient(135deg, var(--red), #dc2626);
+            color: white;
+            box-shadow: 0 4px 20px var(--red-glow);
+        }
+        .btn-out:hover { box-shadow: 0 6px 30px var(--red-glow); }
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none !important;
+        }
+
+        /* Stats Grid */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+        }
+        .stat-item {
+            background: rgba(255,255,255,0.03);
+            border-radius: 12px;
+            padding: 16px;
+            text-align: center;
+        }
+        .stat-value {
+            font-size: 22px;
+            font-weight: 700;
+            color: var(--text);
+            margin-bottom: 4px;
+        }
+        .stat-label {
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+
+        /* Sessions List */
+        .session-list { display: flex; flex-direction: column; gap: 8px; }
+        .session-item {
+            background: rgba(255,255,255,0.03);
+            border-radius: 12px;
+            padding: 14px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-left: 3px solid var(--accent);
+        }
+        .session-time { font-weight: 600; }
+        .session-duration { color: var(--text-muted); font-size: 14px; }
+        .session-earnings { color: var(--gold); font-weight: 600; }
+
+        /* Calendar */
+        .calendar-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 16px;
+        }
+        .calendar-nav-btn {
+            background: var(--surface-light);
+            border: 1px solid var(--border);
+            color: var(--text);
+            width: 36px; height: 36px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-size: 18px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .calendar-title { font-size: 18px; font-weight: 600; }
+
+        .calendar-grid {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            gap: 6px;
+        }
+        .calendar-day-header {
+            text-align: center;
+            font-size: 12px;
+            color: var(--text-muted);
+            padding: 8px 0;
+            font-weight: 600;
+        }
+        .calendar-day {
+            aspect-ratio: 1;
+            border-radius: 12px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.2s;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            position: relative;
+        }
+        .calendar-day:hover { transform: scale(1.1); z-index: 10; }
+        .calendar-day.empty { background: transparent; border: none; cursor: default; pointer-events: none; }
+        .calendar-day.empty:hover { transform: none; }
+        .calendar-day.today { border-color: var(--accent); box-shadow: 0 0 10px var(--accent-glow); font-weight: 700; }
+        .calendar-day .day-hours {
+            font-size: 9px;
+            color: var(--text-muted);
+            margin-top: 2px;
+        }
+        .calendar-day .day-earnings {
+            font-size: 9px;
+            color: var(--gold);
+            font-weight: 600;
+        }
+
+        /* Calendar color coding */
+        .cal-low { background: rgba(239, 68, 68, 0.15) !important; border-color: rgba(239, 68, 68, 0.3) !important; }
+        .cal-mid { background: rgba(251, 191, 36, 0.15) !important; border-color: rgba(251, 191, 36, 0.3) !important; }
+        .cal-good { background: rgba(34, 197, 94, 0.15) !important; border-color: rgba(34, 197, 94, 0.3) !important; }
+        .cal-excellent { background: rgba(99, 102, 241, 0.2) !important; border-color: var(--accent) !important; box-shadow: 0 0 10px var(--accent-glow); }
+
+        /* Period Stats */
+        .period-selector {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 16px;
+            overflow-x: auto;
+            scrollbar-width: none;
+        }
+        .period-selector::-webkit-scrollbar { display: none; }
+        .period-btn {
+            padding: 8px 16px;
+            border-radius: 20px;
+            border: 1px solid var(--border);
+            background: var(--surface);
+            color: var(--text-muted);
+            font-size: 13px;
+            cursor: pointer;
+            transition: all 0.2s;
+            white-space: nowrap;
+        }
+        .period-btn.active {
+            background: var(--accent);
+            color: white;
+            border-color: var(--accent);
+        }
+
+        .chart-bar {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 10px;
+        }
+        .chart-label {
+            width: 60px;
+            font-size: 12px;
+            color: var(--text-muted);
+            text-align: right;
+            flex-shrink: 0;
+        }
+        .chart-track {
+            flex: 1;
+            height: 24px;
+            background: rgba(255,255,255,0.05);
+            border-radius: 12px;
+            overflow: hidden;
+            position: relative;
+        }
+        .chart-fill {
+            height: 100%;
+            border-radius: 12px;
+            transition: width 0.5s ease;
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            padding-right: 8px;
+            font-size: 11px;
+            font-weight: 600;
+            color: white;
+            min-width: 30px;
+        }
+        .chart-value {
+            width: 50px;
+            font-size: 12px;
+            color: var(--text);
+            text-align: right;
+            flex-shrink: 0;
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Settings */
+        .setting-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 16px 0;
+            border-bottom: 1px solid var(--border);
+        }
+        .setting-item:last-child { border-bottom: none; }
+        .setting-label { font-weight: 500; }
+        .setting-desc { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+        .input {
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 10px 14px;
+            color: var(--text);
+            font-size: 15px;
+            width: 120px;
+            text-align: right;
+        }
+        .input:focus { outline: none; border-color: var(--accent); }
+
+        .btn-secondary {
+            background: var(--surface-light);
+            border: 1px solid var(--border);
+            color: var(--text);
+            padding: 12px 20px;
+            border-radius: 12px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: all 0.2s;
+            width: 100%;
+            margin-bottom: 10px;
+        }
+        .btn-secondary:hover { border-color: var(--accent); }
+        .btn-danger {
+            background: rgba(239, 68, 68, 0.1);
+            border: 1px solid rgba(239, 68, 68, 0.3);
+            color: var(--red);
+        }
+        .btn-danger:hover { background: rgba(239, 68, 68, 0.2); }
+
+        /* Modal */
+        .modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.8);
+            backdrop-filter: blur(10px);
+            z-index: 1000;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        .modal-overlay.active { display: flex; }
+        .modal {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 24px;
+            width: 100%;
+            max-width: 400px;
+            max-height: 80vh;
+            overflow-y: auto;
+            animation: modalIn 0.3s ease;
+        }
+        @keyframes modalIn { from { opacity: 0; transform: scale(0.9); } to { opacity: 1; transform: scale(1); } }
+        .modal-title { font-size: 18px; font-weight: 700; margin-bottom: 16px; }
+        .modal-close {
+            position: absolute;
+            top: 16px; right: 16px;
+            background: none;
+            border: none;
+            color: var(--text-muted);
+            font-size: 24px;
+            cursor: pointer;
+        }
+
+        /* Manual Entry */
+        .manual-form { display: flex; flex-direction: column; gap: 12px; }
+        .manual-form input, .manual-form select {
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 12px;
+            color: var(--text);
+            font-size: 15px;
+        }
+        .manual-form input:focus, .manual-form select:focus { outline: none; border-color: var(--accent); }
+        .manual-form .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+        .manual-form label { font-size: 12px; color: var(--text-muted); margin-bottom: 4px; display: block; }
+
+        /* Toast */
+        .toast {
+            position: fixed;
+            bottom: 90px;
+            left: 50%;
+            transform: translateX(-50%) translateY(100px);
+            background: var(--surface-light);
+            border: 1px solid var(--border);
+            color: var(--text);
+            padding: 12px 24px;
+            border-radius: 12px;
+            font-size: 14px;
+            z-index: 2000;
+            opacity: 0;
+            transition: all 0.3s;
+            box-shadow: var(--shadow);
+            white-space: nowrap;
+        }
+        .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+
+        /* Bottom Nav */
+        .bottom-nav {
+            position: fixed;
+            bottom: 0;
+            left: 0; right: 0;
+            background: linear-gradient(to top, var(--bg), rgba(15,15,26,0.95));
+            border-top: 1px solid var(--border);
+            display: flex;
+            justify-content: space-around;
+            padding: 8px 0 calc(8px + env(safe-area-inset-bottom));
+            z-index: 100;
+            backdrop-filter: blur(20px);
+        }
+        .bottom-nav-btn {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 4px;
+            padding: 8px;
+            background: none;
+            border: none;
+            color: var(--text-muted);
+            font-size: 10px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .bottom-nav-btn .icon { font-size: 20px; }
+        .bottom-nav-btn.active { color: var(--accent); }
+        .bottom-nav-btn:active { transform: scale(0.9); }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: var(--surface-light); border-radius: 3px; }
+
+        /* Animations */
+        @keyframes float {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-5px); }
+        }
+        .animate-float { animation: float 3s ease-in-out infinite; }
+
+        .empty-state {
+            text-align: center;
+            padding: 40px 20px;
+            color: var(--text-muted);
+        }
+        .empty-state .icon { font-size: 48px; margin-bottom: 12px; opacity: 0.5; }
+
+        /* Responsive */
+        @media (max-width: 380px) {
+            .live-clock { font-size: 28px; }
+            .earnings-value { font-size: 36px; }
+            .big-number { font-size: 28px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div class="header-top">
+            <div class="logo"><span class="logo-icon">⏱️</span> WorkTime Pro</div>
+        </div>
+        <div class="live-clock" id="liveClock">00:00:00</div>
+        <div class="live-date" id="liveDate">Загрузка...</div>
+    </div>
+
+    <div class="nav" id="topNav">
+        <button class="nav-btn active" onclick="showSection('home')">🏠 Главная</button>
+        <button class="nav-btn" onclick="showSection('stats')">📊 Статистика</button>
+        <button class="nav-btn" onclick="showSection('calendar')">📅 Календарь</button>
+        <button class="nav-btn" onclick="showSection('settings')">⚙️ Настройки</button>
+    </div>
+
+    <!-- HOME SECTION -->
+    <div class="section active" id="section-home">
+        <div class="card earnings-display">
+            <div class="earnings-label">💰 Текущий заработок</div>
+            <div class="earnings-value" id="liveEarnings">0.00 ₽</div>
+            <div class="earnings-rate" id="earningsRateInfo">Ставка: 0 ₽/ч</div>
+        </div>
+
+        <div class="card">
+            <div style="text-align: center;">
+                <div class="status-badge offline" id="workStatus">
+                    <span class="pulse"></span>
+                    <span id="statusText">Не на работе</span>
+                </div>
+                <div class="timer-display" id="sessionTimer">00:00:00</div>
+                <div style="font-size: 13px; color: var(--text-muted);" id="sessionInfo">Нажмите «Пришёл» для начала</div>
+            </div>
+        </div>
+
+        <div class="action-buttons">
+            <button class="btn btn-in" id="btnIn" onclick="checkIn()">
+                🟢 Пришёл
+            </button>
+            <button class="btn btn-out" id="btnOut" onclick="checkOut()" disabled>
+                🔴 Ушёл
+            </button>
+        </div>
+
+        <div class="card">
+            <div class="card-title">📋 Сегодня</div>
+            <div class="stats-grid">
+                <div class="stat-item">
+                    <div class="stat-value" id="todayHours">0ч</div>
+                    <div class="stat-label">Отработано</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value" id="todayEarnings">0 ₽</div>
+                    <div class="stat-label">Заработок</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value" id="todaySessions">0</div>
+                    <div class="stat-label">Смен</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value" id="todayAvg">0ч</div>
+                    <div class="stat-label">Средняя смена</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card" id="todaySessionsCard" style="display: none;">
+            <div class="card-title">📝 Смены сегодня</div>
+            <div class="session-list" id="todaySessionsList"></div>
+        </div>
+
+        <button class="btn-secondary" onclick="openManualModal()">✏️ Ручной ввод</button>
+    </div>
+
+    <!-- STATS SECTION -->
+    <div class="section" id="section-stats">
+        <div class="card">
+            <div class="period-selector">
+                <button class="period-btn active" onclick="setPeriod('day')">День</button>
+                <button class="period-btn" onclick="setPeriod('week')">Неделя</button>
+                <button class="period-btn" onclick="setPeriod('month')">Месяц</button>
+                <button class="period-btn" onclick="setPeriod('year')">Год</button>
+            </div>
+            <div id="periodStatsContent"></div>
+        </div>
+    </div>
+
+    <!-- CALENDAR SECTION -->
+    <div class="section" id="section-calendar">
+        <div class="card">
+            <div class="calendar-header">
+                <button class="calendar-nav-btn" onclick="changeMonth(-1)">‹</button>
+                <div class="calendar-title" id="calendarTitle"></div>
+                <button class="calendar-nav-btn" onclick="changeMonth(1)">›</button>
+            </div>
+            <div class="calendar-grid" id="calendarGrid"></div>
+        </div>
+        <div class="card" id="dayDetailCard" style="display: none;">
+            <div class="card-title" id="dayDetailTitle"></div>
+            <div id="dayDetailContent"></div>
+        </div>
+    </div>
+
+    <!-- SETTINGS SECTION -->
+    <div class="section" id="section-settings">
+        <div class="card">
+            <div class="setting-item">
+                <div>
+                    <div class="setting-label">💰 Почасовая ставка</div>
+                    <div class="setting-desc">Базовая ставка за 1 час работы</div>
+                </div>
+                <input type="number" class="input" id="settingRate" value="0" onchange="saveSettings()">
+            </div>
+            <div class="setting-item">
+                <div>
+                    <div class="setting-label">🎯 Норма часов в день</div>
+                    <div class="setting-desc">Для цветовой индикации в календаре</div>
+                </div>
+                <input type="number" class="input" id="settingNorm" value="8" onchange="saveSettings()">
+            </div>
+            <div class="setting-item">
+                <div>
+                    <div class="setting-label">💵 Валюта</div>
+                    <div class="setting-desc">Символ валюты для отображения</div>
+                </div>
+                <input type="text" class="input" id="settingCurrency" value="₽" style="width: 60px; text-align: center;" onchange="saveSettings()">
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-title">💾 Данные</div>
+            <button class="btn-secondary" onclick="exportData()">📤 Экспорт JSON</button>
+            <button class="btn-secondary" onclick="document.getElementById('importFile').click()">📥 Импорт JSON</button>
+            <input type="file" id="importFile" accept=".json" style="display: none;" onchange="importData(this)">
+            <button class="btn-secondary btn-danger" onclick="clearAllData()">🗑️ Очистить все данные</button>
+        </div>
+
+        <div style="text-align: center; padding: 20px; color: var(--text-muted); font-size: 12px;">
+            WorkTime Pro v2.0<br>
+            Данные хранятся локально в браузере
+        </div>
+    </div>
+
+    <!-- MANUAL MODAL -->
+    <div class="modal-overlay" id="manualModal">
+        <div class="modal" style="position: relative;">
+            <button class="modal-close" onclick="closeManualModal()">×</button>
+            <div class="modal-title">✏️ Ручной ввод</div>
+            <div class="manual-form">
+                <div>
+                    <label>Тип</label>
+                    <select id="manualType">
+                        <option value="in">🟢 Приход</option>
+                        <option value="out">🔴 Уход</option>
+                    </select>
+                </div>
+                <div class="form-row">
+                    <div>
+                        <label>Дата</label>
+                        <input type="date" id="manualDate">
+                    </div>
+                    <div>
+                        <label>Время</label>
+                        <input type="time" id="manualTime">
+                    </div>
+                </div>
+                <button class="btn btn-in" onclick="saveManualEntry()" style="margin-top: 8px;">💾 Сохранить</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- DAY DETAIL MODAL -->
+    <div class="modal-overlay" id="dayModal" onclick="if(event.target===this)closeDayModal()">
+        <div class="modal">
+            <button class="modal-close" onclick="closeDayModal()">×</button>
+            <div class="modal-title" id="dayModalTitle"></div>
+            <div id="dayModalContent"></div>
+        </div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+
+    <div class="bottom-nav">
+        <button class="bottom-nav-btn active" onclick="showSection('home')">
+            <span class="icon">🏠</span>
+            <span>Главная</span>
+        </button>
+        <button class="bottom-nav-btn" onclick="showSection('stats')">
+            <span class="icon">📊</span>
+            <span>Статистика</span>
+        </button>
+        <button class="bottom-nav-btn" onclick="showSection('calendar')">
+            <span class="icon">📅</span>
+            <span>Календарь</span>
+        </button>
+        <button class="bottom-nav-btn" onclick="showSection('settings')">
+            <span class="icon">⚙️</span>
+            <span>Настройки</span>
+        </button>
+    </div>
+
+    <script>
+        // ===================== STATE =====================
+        let records = [];
+        let settings = { hourlyRate: 0, currency: '₽', dailyNorm: 8 };
+        let currentPeriod = 'day';
+        let calendarDate = new Date();
+        let timerInterval = null;
+        let clockInterval = null;
+
+        // ===================== DB =====================
+        const DB_NAME = 'WorkTimePro';
+        const DB_VERSION = 1;
+        let db = null;
+
+        function openDB() {
+            return new Promise((resolve, reject) => {
+                const request = indexedDB.open(DB_NAME, DB_VERSION);
+                request.onerror = () => reject(request.error);
+                request.onsuccess = () => { db = request.result; resolve(db); };
+                request.onupgradeneeded = (e) => {
+                    const db = e.target.result;
+                    if (!db.objectStoreNames.contains('records')) {
+                        db.createObjectStore('records', { keyPath: 'id', autoIncrement: true });
+                    }
+                    if (!db.objectStoreNames.contains('settings')) {
+                        db.createObjectStore('settings', { keyPath: 'key' });
+                    }
+                };
+            });
+        }
+
+        async function loadData() {
+            if (!db) await openDB();
+            const tx1 = db.transaction('records', 'readonly');
+            const store1 = tx1.objectStore('records');
+            records = await new Promise((res, rej) => {
+                const req = store1.getAll();
+                req.onsuccess = () => res(req.result || []);
+                req.onerror = () => rej(req.error);
+            });
+
+            const tx2 = db.transaction('settings', 'readonly');
+            const store2 = tx2.objectStore('settings');
+            const savedSettings = await new Promise((res) => {
+                const req = store2.get('main');
+                req.onsuccess = () => res(req.result);
+            });
+            if (savedSettings) {
+                settings = { ...settings, ...savedSettings.value };
+            }
+            applySettings();
+            updateUI();
+        }
+
+        async function saveRecord(record) {
+            if (!db) await openDB();
+            const tx = db.transaction('records', 'readwrite');
+            const store = tx.objectStore('records');
+            await new Promise((res, rej) => {
+                const req = store.add(record);
+                req.onsuccess = () => res(req.result);
+                req.onerror = () => rej(req.error);
+            });
+            records.push({ ...record, id: await new Promise((res, rej) => {
+                const req = store.add(record);
+                req.onsuccess = () => res(req.result);
+            })});
+            // Reload properly
+            await loadData();
+        }
+
+        async function saveSettingsToDB() {
+            if (!db) await openDB();
+            const tx = db.transaction('settings', 'readwrite');
+            const store = tx.objectStore('settings');
+            await new Promise((res, rej) => {
+                const req = store.put({ key: 'main', value: settings });
+                req.onsuccess = () => res();
+                req.onerror = () => rej(req.error);
+            });
+        }
+
+        // ===================== CORE LOGIC =====================
+        function getTodayRecords() {
+            const today = new Date().toISOString().split('T')[0];
+            return records.filter(r => r.timestamp.startsWith(today)).sort((a,b) => new Date(a.timestamp) - new Date(b.timestamp));
+        }
+
+        function getDayRecords(dateStr) {
+            return records.filter(r => r.timestamp.startsWith(dateStr)).sort((a,b) => new Date(a.timestamp) - new Date(b.timestamp));
+        }
+
+        function calculateDayStats(dateStr) {
+            const dayRecords = getDayRecords(dateStr);
+            let totalSeconds = 0;
+            let sessions = [];
+            let lastIn = null;
+
+            for (const r of dayRecords) {
+                const dt = new Date(r.timestamp);
+                if (r.action === 'in') {
+                    lastIn = dt;
+                } else if (r.action === 'out' && lastIn) {
+                    const dur = (dt - lastIn) / 1000;
+                    sessions.push({ start: lastIn, end: dt, duration: dur });
+                    totalSeconds += dur;
+                    lastIn = null;
+                }
+            }
+
+            if (lastIn) {
+                const now = new Date();
+                const dur = (now - lastIn) / 1000;
+                sessions.push({ start: lastIn, end: now, duration: dur, ongoing: true });
+                totalSeconds += dur;
+            }
+
+            const hours = totalSeconds / 3600;
+            const earnings = hours * settings.hourlyRate;
+            return { totalSeconds, hours, earnings, sessions };
+        }
+
+        function isWorkingNow() {
+            const today = getTodayRecords();
+            if (today.length === 0) return false;
+            return today[today.length - 1].action === 'in';
+        }
+
+        function getLastCheckIn() {
+            const today = getTodayRecords();
+            for (let i = today.length - 1; i >= 0; i--) {
+                if (today[i].action === 'in') return new Date(today[i].timestamp);
+            }
+            return null;
+        }
+
+        // ===================== ACTIONS =====================
+        async function checkIn() {
+            if (isWorkingNow()) {
+                showToast('⚠️ Вы уже на работе!');
+                return;
+            }
+            const record = {
+                action: 'in',
+                timestamp: new Date().toISOString(),
+                note: ''
+            };
+            await addRecord(record);
+            showToast('✅ Приход отмечен!');
+            updateUI();
+            startLiveTimer();
+        }
+
+        async function checkOut() {
+            if (!isWorkingNow()) {
+                showToast('⚠️ Вы не на работе!');
+                return;
+            }
+            const record = {
+                action: 'out',
+                timestamp: new Date().toISOString(),
+                note: ''
+            };
+            await addRecord(record);
+            showToast('🏠 Уход отмечен!');
+            updateUI();
+            stopLiveTimer();
+        }
+
+        async function addRecord(record) {
+            if (!db) await openDB();
+            const tx = db.transaction('records', 'readwrite');
+            const store = tx.objectStore('records');
+            const id = await new Promise((res, rej) => {
+                const req = store.add(record);
+                req.onsuccess = () => res(req.result);
+                req.onerror = () => rej(req.error);
+            });
+            records.push({ ...record, id });
+            updateUI();
+        }
+
+        // ===================== UI UPDATES =====================
+        function updateUI() {
+            updateStatus();
+            updateTodayStats();
+            updateEarnings();
+            if (document.getElementById('section-stats').classList.contains('active')) {
+                renderPeriodStats();
+            }
+            if (document.getElementById('section-calendar').classList.contains('active')) {
+                renderCalendar();
+            }
+        }
+
+        function updateStatus() {
+            const working = isWorkingNow();
+            const statusBadge = document.getElementById('workStatus');
+            const statusText = document.getElementById('statusText');
+            const btnIn = document.getElementById('btnIn');
+            const btnOut = document.getElementById('btnOut');
+            const sessionInfo = document.getElementById('sessionInfo');
+
+            if (working) {
+                statusBadge.className = 'status-badge online';
+                statusText.textContent = 'На работе';
+                btnIn.disabled = true;
+                btnOut.disabled = false;
+                sessionInfo.textContent = 'Смена идёт...';
+                startLiveTimer();
+            } else {
+                statusBadge.className = 'status-badge offline';
+                statusText.textContent = 'Не на работе';
+                btnIn.disabled = false;
+                btnOut.disabled = true;
+                sessionInfo.textContent = 'Нажмите «Пришёл» для начала';
+                stopLiveTimer();
+                document.getElementById('sessionTimer').textContent = '00:00:00';
+            }
+        }
+
+        function updateTodayStats() {
+            const today = new Date().toISOString().split('T')[0];
+            const stats = calculateDayStats(today);
+            
+            document.getElementById('todayHours').textContent = formatDuration(stats.totalSeconds);
+            document.getElementById('todayEarnings').textContent = formatMoney(stats.earnings);
+            document.getElementById('todaySessions').textContent = stats.sessions.length;
+            const avg = stats.sessions.length > 0 ? stats.totalSeconds / stats.sessions.length : 0;
+            document.getElementById('todayAvg').textContent = formatDuration(avg);
+
+            const list = document.getElementById('todaySessionsList');
+            const card = document.getElementById('todaySessionsCard');
+            if (stats.sessions.length > 0) {
+                card.style.display = 'block';
+                list.innerHTML = stats.sessions.map((s, i) => `
+                    <div class="session-item">
+                        <div>
+                            <div class="session-time">Смена ${i+1}: ${formatTime(s.start)} – ${s.ongoing ? '...' : formatTime(s.end)}</div>
+                            <div class="session-duration">${formatDuration(s.duration)}</div>
+                        </div>
+                        <div class="session-earnings">${formatMoney((s.duration/3600)*settings.hourlyRate)}</div>
+                    </div>
+                `).join('');
+            } else {
+                card.style.display = 'none';
+            }
+        }
+
+        function updateEarnings() {
+            const today = new Date().toISOString().split('T')[0];
+            const stats = calculateDayStats(today);
+            document.getElementById('liveEarnings').textContent = formatMoney(stats.earnings);
+            document.getElementById('earningsRateInfo').textContent = `Ставка: ${settings.hourlyRate} ${settings.currency}/ч`;
+        }
+
+        // ===================== LIVE TIMER =====================
+        function startLiveTimer() {
+            if (timerInterval) return;
+            timerInterval = setInterval(() => {
+                const lastIn = getLastCheckIn();
+                if (lastIn) {
+                    const seconds = Math.floor((new Date() - lastIn) / 1000);
+                    document.getElementById('sessionTimer').textContent = formatDuration(seconds, true);
+                    updateEarnings();
+                }
+            }, 1000);
+        }
+
+        function stopLiveTimer() {
+            if (timerInterval) {
+                clearInterval(timerInterval);
+                timerInterval = null;
+            }
+        }
+
+        // ===================== CLOCK =====================
+        function startClock() {
+            function tick() {
+                const now = new Date();
+                document.getElementById('liveClock').textContent = now.toLocaleTimeString('ru-RU', { hour12: false });
+                const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
+                document.getElementById('liveDate').textContent = now.toLocaleDateString('ru-RU', options);
+            }
+            tick();
+            clockInterval = setInterval(tick, 1000);
+        }
+
+        // ===================== STATISTICS =====================
+        function setPeriod(period) {
+            currentPeriod = period;
+            document.querySelectorAll('.period-btn').forEach(b => b.classList.remove('active'));
+            event.target.classList.add('active');
+            renderPeriodStats();
+        }
+
+        function renderPeriodStats() {
+            const container = document.getElementById('periodStatsContent');
+            const now = new Date();
+            let data = [];
+            let title = '';
+            let maxVal = 1;
+
+            if (currentPeriod === 'day') {
+                title = 'Сегодня';
+                const stats = calculateDayStats(now.toISOString().split('T')[0]);
+                container.innerHTML = `
+                    <div class="stats-grid" style="margin-bottom: 16px;">
+                        <div class="stat-item"><div class="stat-value">${formatDuration(stats.totalSeconds)}</div><div class="stat-label">Всего</div></div>
+                        <div class="stat-item"><div class="stat-value">${formatMoney(stats.earnings)}</div><div class="stat-label">Заработок</div></div>
+                        <div class="stat-item"><div class="stat-value">${stats.sessions.length}</div><div class="stat-label">Смен</div></div>
+                        <div class="stat-item"><div class="stat-value">${stats.sessions.length > 0 ? formatDuration(stats.totalSeconds/stats.sessions.length) : '0ч'}</div><div class="stat-label">Средняя</div></div>
+                    </div>
+                    <div class="card-title">Смены</div>
+                    ${stats.sessions.length === 0 ? '<div class="empty-state"><div class="icon">📭</div>Нет данных</div>' : 
+                        stats.sessions.map((s,i) => `
+                        <div class="session-item">
+                            <div><div class="session-time">Смена ${i+1}</div><div class="session-duration">${formatTime(s.start)} – ${s.ongoing ? '...' : formatTime(s.end)}</div></div>
+                            <div class="session-earnings">${formatMoney((s.duration/3600)*settings.hourlyRate)}</div>
+                        </div>
+                    `).join('')}
+                `;
+                return;
+            }
+
+            if (currentPeriod === 'week') {
+                title = 'Последние 7 дней';
+                for (let i = 6; i >= 0; i--) {
+                    const d = new Date(now);
+                    d.setDate(d.getDate() - i);
+                    const dateStr = d.toISOString().split('T')[0];
+                    const stats = calculateDayStats(dateStr);
+                    data.push({
+                        label: d.toLocaleDateString('ru-RU', { weekday: 'short' }),
+                        hours: stats.hours,
+                        earnings: stats.earnings,
+                        date: dateStr
+                    });
+                }
+            } else if (currentPeriod === 'month') {
+                title = now.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' });
+                const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+                for (let i = 1; i <= daysInMonth; i++) {
+                    const d = new Date(now.getFullYear(), now.getMonth(), i);
+                    const dateStr = d.toISOString().split('T')[0];
+                    const stats = calculateDayStats(dateStr);
+                    data.push({
+                        label: `${i}`,
+                        hours: stats.hours,
+                        earnings: stats.earnings,
+                        date: dateStr
+                    });
+                }
+            } else if (currentPeriod === 'year') {
+                title = `${now.getFullYear()} год`;
+                const months = ['Янв','Фев','Мар','Апр','Май','Июн','Июл','Авг','Сен','Окт','Ноя','Дек'];
+                for (let i = 0; i < 12; i++) {
+                    let monthSeconds = 0;
+                    let monthEarnings = 0;
+                    const daysInMonth = new Date(now.getFullYear(), i + 1, 0).getDate();
+                    for (let d = 1; d <= daysInMonth; d++) {
+                        const dateStr = `${now.getFullYear()}-${String(i+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+                        const stats = calculateDayStats(dateStr);
+                        monthSeconds += stats.totalSeconds;
+                        monthEarnings += stats.earnings;
+                    }
+                    data.push({
+                        label: months[i],
+                        hours: monthSeconds / 3600,
+                        earnings: monthEarnings
+                    });
+                }
+            }
+
+            maxVal = Math.max(...data.map(d => d.hours), 1);
+            const totalHours = data.reduce((s, d) => s + d.hours, 0);
+            const totalEarnings = data.reduce((s, d) => s + d.earnings, 0);
+
+            container.innerHTML = `
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+                    <div style="font-size: 16px; font-weight: 600;">${title}</div>
+                    <div style="text-align: right;">
+                        <div style="font-size: 18px; font-weight: 700; color: var(--gold);">${formatMoney(totalEarnings)}</div>
+                        <div style="font-size: 12px; color: var(--text-muted);">${formatDuration(totalHours * 3600)} всего</div>
+                    </div>
+                </div>
+                ${data.map(d => {
+                    const pct = Math.min((d.hours / maxVal) * 100, 100);
+                    const color = d.hours >= settings.dailyNorm ? 'var(--green)' : d.hours >= settings.dailyNorm/2 ? 'var(--gold)' : 'var(--red)';
+                    return `
+                    <div class="chart-bar">
+                        <div class="chart-label">${d.label}</div>
+                        <div class="chart-track">
+                            <div class="chart-fill" style="width: ${pct}%; background: ${color};">${d.hours > 0 ? d.hours.toFixed(1) : ''}</div>
+                        </div>
+                        <div class="chart-value">${formatMoney(d.earnings)}</div>
+                    </div>
+                    `;
+                }).join('')}
+            `;
+        }
+
+        // ===================== CALENDAR =====================
+        function changeMonth(delta) {
+            calendarDate.setMonth(calendarDate.getMonth() + delta);
+            renderCalendar();
+        }
+
+        function renderCalendar() {
+            const year = calendarDate.getFullYear();
+            const month = calendarDate.getMonth();
+            const firstDay = new Date(year, month, 1);
+            const lastDay = new Date(year, month + 1, 0);
+            const startPadding = firstDay.getDay() === 0 ? 6 : firstDay.getDay() - 1;
+
+            document.getElementById('calendarTitle').textContent = 
+                firstDay.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' });
+
+            const days = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+            let html = days.map(d => `<div class="calendar-day-header">${d}</div>`).join('');
+
+            for (let i = 0; i < startPadding; i++) {
+                html += '<div class="calendar-day empty"></div>';
+            }
+
+            const today = new Date().toISOString().split('T')[0];
+
+            for (let d = 1; d <= lastDay.getDate(); d++) {
+                const dateStr = `${year}-${String(month+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+                const stats = calculateDayStats(dateStr);
+                const isToday = dateStr === today;
+                const hours = stats.hours;
+                
+                let cls = '';
+                if (hours >= settings.dailyNorm) cls = 'cal-excellent';
+                else if (hours >= settings.dailyNorm * 0.75) cls = 'cal-good';
+                else if (hours >= settings.dailyNorm * 0.5) cls = 'cal-mid';
+                else if (hours > 0) cls = 'cal-low';
+
+                html += `
+                    <div class="calendar-day ${cls} ${isToday ? 'today' : ''}" onclick="showDayDetail('${dateStr}')">
+                        <div>${d}</div>
+                        ${hours > 0 ? `<div class="day-hours">${hours.toFixed(1)}ч</div>` : ''}
+                    </div>
+                `;
+            }
+
+            document.getElementById('calendarGrid').innerHTML = html;
+        }
+
+        function showDayDetail(dateStr) {
+            const stats = calculateDayStats(dateStr);
+            const dateObj = new Date(dateStr);
+            document.getElementById('dayModalTitle').textContent = dateObj.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
+            
+            let content = '';
+            if (stats.sessions.length === 0) {
+                content = '<div class="empty-state"><div class="icon">📭</div>Нет записей</div>';
+            } else {
+                content = `
+                    <div class="stats-grid" style="margin-bottom: 16px;">
+                        <div class="stat-item"><div class="stat-value">${formatDuration(stats.totalSeconds)}</div><div class="stat-label">Всего</div></div>
+                        <div class="stat-item"><div class="stat-value">${formatMoney(stats.earnings)}</div><div class="stat-label">Заработок</div></div>
+                    </div>
+                    <div class="session-list">
+                        ${stats.sessions.map((s, i) => `
+                            <div class="session-item">
+                                <div>
+                                    <div class="session-time">Смена ${i+1}: ${formatTime(s.start)} – ${s.ongoing ? '...' : formatTime(s.end)}</div>
+                                    <div class="session-duration">${formatDuration(s.duration)}</div>
+                                </div>
+                                <div class="session-earnings">${formatMoney((s.duration/3600)*settings.hourlyRate)}</div>
+                            </div>
+                        `).join('')}
+                    </div>
+                `;
+            }
+            document.getElementById('dayModalContent').innerHTML = content;
+            document.getElementById('dayModal').classList.add('active');
+        }
+
+        function closeDayModal() {
+            document.getElementById('dayModal').classList.remove('active');
+        }
+
+        // ===================== SETTINGS =====================
+        function applySettings() {
+            document.getElementById('settingRate').value = settings.hourlyRate;
+            document.getElementById('settingNorm').value = settings.dailyNorm;
+            document.getElementById('settingCurrency').value = settings.currency;
+        }
+
+        function saveSettings() {
+            settings.hourlyRate = parseFloat(document.getElementById('settingRate').value) || 0;
+            settings.dailyNorm = parseFloat(document.getElementById('settingNorm').value) || 8;
+            settings.currency = document.getElementById('settingCurrency').value || '₽';
+            saveSettingsToDB();
+            updateUI();
+            showToast('✅ Настройки сохранены');
+        }
+
+        // ===================== MANUAL ENTRY =====================
+        function openManualModal() {
+            const now = new Date();
+            document.getElementById('manualDate').value = now.toISOString().split('T')[0];
+            document.getElementById('manualTime').value = now.toTimeString().slice(0,5);
+            document.getElementById('manualModal').classList.add('active');
+        }
+
+        function closeManualModal() {
+            document.getElementById('manualModal').classList.remove('active');
+        }
+
+        async function saveManualEntry() {
+            const type = document.getElementById('manualType').value;
+            const date = document.getElementById('manualDate').value;
+            const time = document.getElementById('manualTime').value;
+            if (!date || !time) {
+                showToast('❌ Заполните все поля');
+                return;
+            }
+            const dt = new Date(`${date}T${time}`);
+            if (isNaN(dt.getTime())) {
+                showToast('❌ Некорректная дата');
+                return;
+            }
+            await addRecord({
+                action: type,
+                timestamp: dt.toISOString(),
+                note: ''
+            });
+            closeManualModal();
+            showToast('✅ Запись добавлена');
+        }
+
+        // ===================== EXPORT/IMPORT =====================
+        function exportData() {
+            const data = { records, settings, exportDate: new Date().toISOString() };
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `worktime_backup_${new Date().toISOString().split('T')[0]}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('📤 Данные экспортированы');
+        }
+
+        async function importData(input) {
+            const file = input.files[0];
+            if (!file) return;
+            try {
+                const text = await file.text();
+                const data = JSON.parse(text);
+                if (data.records) {
+                    if (!db) await openDB();
+                    const tx = db.transaction('records', 'readwrite');
+                    const store = tx.objectStore('records');
+                    await new Promise((res, rej) => {
+                        const req = store.clear();
+                        req.onsuccess = res;
+                        req.onerror = rej;
+                    });
+                    for (const r of data.records) {
+                        delete r.id;
+                        await new Promise((res, rej) => {
+                            const req = store.add(r);
+                            req.onsuccess = () => res();
+                            req.onerror = () => rej();
+                        });
+                    }
+                }
+                if (data.settings) {
+                    settings = { ...settings, ...data.settings };
+                    await saveSettingsToDB();
+                }
+                await loadData();
+                showToast('📥 Данные импортированы');
+            } catch (e) {
+                showToast('❌ Ошибка импорта');
+            }
+            input.value = '';
+        }
+
+        async function clearAllData() {
+            if (!confirm('🗑️ Вы уверены? Все данные будут удалены безвозвратно!')) return;
+            if (!db) await openDB();
+            const tx = db.transaction('records', 'readwrite');
+            const store = tx.objectStore('records');
+            await new Promise((res, rej) => {
+                const req = store.clear();
+                req.onsuccess = res;
+                req.onerror = rej;
+            });
+            records = [];
+            updateUI();
+            showToast('🗑️ Данные очищены');
+        }
+
+        // ===================== UTILS =====================
+        function formatDuration(seconds, forceHours = false) {
+            const h = Math.floor(seconds / 3600);
+            const m = Math.floor((seconds % 3600) / 60);
+            const s = Math.floor(seconds % 60);
+            if (h > 0 || forceHours) {
+                return `${h}ч ${m}м`;
+            }
+            return `${m}м ${s}с`;
+        }
+
+        function formatTime(date) {
+            return date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+        }
+
+        function formatMoney(amount) {
+            return amount.toFixed(2) + ' ' + settings.currency;
+        }
+
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            toast.textContent = msg;
+            toast.classList.add('show');
+            setTimeout(() => toast.classList.remove('show'), 3000);
+        }
+
+        function showSection(name) {
+            document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+            document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+            document.querySelectorAll('.bottom-nav-btn').forEach(b => b.classList.remove('active'));
+            
+            document.getElementById('section-' + name).classList.add('active');
+            
+            const index = ['home','stats','calendar','settings'].indexOf(name);
+            document.querySelectorAll('.nav-btn')[index]?.classList.add('active');
+            document.querySelectorAll('.bottom-nav-btn')[index]?.classList.add('active');
+            
+            if (name === 'calendar') renderCalendar();
+            if (name === 'stats') renderPeriodStats();
+        }
+
+        // ===================== INIT =====================
+        document.addEventListener('DOMContentLoaded', async () => {
+            await openDB();
+            await loadData();
+            startClock();
+            updateUI();
+            
+            // Telegram Web App integration
+            if (window.Telegram?.WebApp) {
+                const tg = window.Telegram.WebApp;
+                tg.ready();
+                tg.expand();
+                if (tg.setHeaderColor) tg.setHeaderColor('#0f0f1a');
+                if (tg.setBackgroundColor) tg.setBackgroundColor('#0f0f1a');
+            }
+        });
+    </script>
+</body>
+

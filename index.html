@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="ru">
 <head>
@@ -57,6 +56,43 @@
 
         .logo { font-size: 20px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
         .logo-icon { font-size: 24px; }
+
+        .user-profile {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .user-avatar {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, var(--surface-light), var(--surface));
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+            border: 2px solid var(--accent);
+            box-shadow: 0 0 15px var(--accent-glow);
+            overflow: hidden;
+            flex-shrink: 0;
+        }
+        .user-avatar img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+        .user-name {
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--text);
+            text-align: right;
+            line-height: 1.2;
+        }
+        .user-info {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+        }
 
         .live-clock {
             font-size: 32px;
@@ -592,13 +628,22 @@
             .live-clock { font-size: 28px; }
             .earnings-value { font-size: 36px; }
             .big-number { font-size: 28px; }
+            .user-name { font-size: 12px; }
+            .user-avatar { width: 32px; height: 32px; font-size: 16px; }
         }
     </style>
+<base target="_blank">
 </head>
 <body>
     <div class="header">
         <div class="header-top">
             <div class="logo"><span class="logo-icon">⏱️</span> WorkTime Pro</div>
+            <div class="user-profile" id="userProfile">
+                <div class="user-info">
+                    <div class="user-name" id="userName">Пользователь</div>
+                </div>
+                <div class="user-avatar" id="userAvatar">👤</div>
+            </div>
         </div>
         <div class="live-clock" id="liveClock">00:00:00</div>
         <div class="live-date" id="liveDate">Загрузка...</div>
@@ -672,6 +717,28 @@
     <!-- STATS SECTION -->
     <div class="section" id="section-stats">
         <div class="card">
+            <div class="card-title">💰 Заработок по периодам</div>
+            <div class="stats-grid">
+                <div class="stat-item">
+                    <div class="stat-value" id="weekEarnings" style="color: var(--gold); font-size: 18px;">0.00 ₽</div>
+                    <div class="stat-label">За неделю</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value" id="monthEarnings" style="color: var(--gold); font-size: 18px;">0.00 ₽</div>
+                    <div class="stat-label">За месяц</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value" id="yearEarnings" style="color: var(--gold); font-size: 18px;">0.00 ₽</div>
+                    <div class="stat-label">За год</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value" id="totalEarnings" style="color: var(--accent); font-size: 18px;">0.00 ₽</div>
+                    <div class="stat-label">Всего</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
             <div class="period-selector">
                 <button class="period-btn active" onclick="setPeriod('day')">День</button>
                 <button class="period-btn" onclick="setPeriod('week')">Неделя</button>
@@ -733,7 +800,7 @@
         </div>
 
         <div style="text-align: center; padding: 20px; color: var(--text-muted); font-size: 12px;">
-            WorkTime Pro v2.0<br>
+            WorkTime Pro v2.1<br>
             Данные хранятся локально в браузере
         </div>
     </div>
@@ -804,6 +871,7 @@
         let calendarDate = new Date();
         let timerInterval = null;
         let clockInterval = null;
+        const statsCache = new Map();
 
         // ===================== DB =====================
         const DB_NAME = 'WorkTimePro';
@@ -827,6 +895,90 @@
             });
         }
 
+        function invalidateStatsCache() {
+            statsCache.clear();
+        }
+
+        function formatDateLocal(date) {
+            const y = date.getFullYear();
+            const m = String(date.getMonth() + 1).padStart(2, '0');
+            const d = String(date.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        function getDayStatsFast(dateStr) {
+            if (statsCache.has(dateStr)) {
+                return statsCache.get(dateStr);
+            }
+            const result = calculateDayStats(dateStr);
+            statsCache.set(dateStr, result);
+            return result;
+        }
+
+        function getWeekEarnings() {
+            const now = new Date();
+            const dayOfWeek = now.getDay() || 7;
+            const monday = new Date(now);
+            monday.setDate(now.getDate() - dayOfWeek + 1);
+            monday.setHours(0,0,0,0);
+            const sunday = new Date(monday);
+            sunday.setDate(monday.getDate() + 6);
+            let total = 0;
+            const d = new Date(monday);
+            while (d <= sunday) {
+                total += getDayStatsFast(formatDateLocal(d)).earnings;
+                d.setDate(d.getDate() + 1);
+            }
+            return total;
+        }
+
+        function getMonthEarnings() {
+            const now = new Date();
+            const year = now.getFullYear();
+            const month = now.getMonth();
+            const daysInMonth = new Date(year, month + 1, 0).getDate();
+            let total = 0;
+            for (let i = 1; i <= daysInMonth; i++) {
+                const dateStr = `${year}-${String(month+1).padStart(2,'0')}-${String(i).padStart(2,'0')}`;
+                total += getDayStatsFast(dateStr).earnings;
+            }
+            return total;
+        }
+
+        function getYearEarnings() {
+            const now = new Date();
+            const year = now.getFullYear();
+            let total = 0;
+            for (let m = 0; m < 12; m++) {
+                const daysInMonth = new Date(year, m + 1, 0).getDate();
+                for (let d = 1; d <= daysInMonth; d++) {
+                    const dateStr = `${year}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+                    total += getDayStatsFast(dateStr).earnings;
+                }
+            }
+            return total;
+        }
+
+        function getTotalEarnings() {
+            const dates = [...new Set(records.map(r => r.timestamp.split('T')[0]))];
+            let total = 0;
+            for (const dateStr of dates) {
+                total += getDayStatsFast(dateStr).earnings;
+            }
+            return total;
+        }
+
+        function updateEarningsSummary() {
+            const w = document.getElementById('weekEarnings');
+            const m = document.getElementById('monthEarnings');
+            const y = document.getElementById('yearEarnings');
+            const t = document.getElementById('totalEarnings');
+            if (w) w.textContent = formatMoney(getWeekEarnings());
+            if (m) m.textContent = formatMoney(getMonthEarnings());
+            if (y) y.textContent = formatMoney(getYearEarnings());
+            if (t) t.textContent = formatMoney(getTotalEarnings());
+        }
+
         async function loadData() {
             if (!db) await openDB();
             const tx1 = db.transaction('records', 'readonly');
@@ -847,6 +999,7 @@
                 settings = { ...settings, ...savedSettings.value };
             }
             applySettings();
+            invalidateStatsCache();
             updateUI();
         }
 
@@ -862,6 +1015,7 @@
             records.push({ ...record, id: await new Promise((res, rej) => {
                 const req = store.add(record);
                 req.onsuccess = () => res(req.result);
+                req.onerror = () => rej(req.error);
             })});
             // Reload properly
             await loadData();
@@ -975,6 +1129,7 @@
                 req.onerror = () => rej(req.error);
             });
             records.push({ ...record, id });
+            invalidateStatsCache();
             updateUI();
         }
 
@@ -983,6 +1138,7 @@
             updateStatus();
             updateTodayStats();
             updateEarnings();
+            updateEarningsSummary();
             if (document.getElementById('section-stats').classList.contains('active')) {
                 renderPeriodStats();
             }
@@ -1372,6 +1528,7 @@
                     settings = { ...settings, ...data.settings };
                     await saveSettingsToDB();
                 }
+                invalidateStatsCache();
                 await loadData();
                 showToast('📥 Данные импортированы');
             } catch (e) {
@@ -1391,6 +1548,7 @@
                 req.onerror = rej;
             });
             records = [];
+            invalidateStatsCache();
             updateUI();
             showToast('🗑️ Данные очищены');
         }
@@ -1450,8 +1608,19 @@
                 tg.expand();
                 if (tg.setHeaderColor) tg.setHeaderColor('#0f0f1a');
                 if (tg.setBackgroundColor) tg.setBackgroundColor('#0f0f1a');
+                
+                // User profile
+                if (tg.initDataUnsafe?.user) {
+                    const user = tg.initDataUnsafe.user;
+                    const nameEl = document.getElementById('userName');
+                    const avatarEl = document.getElementById('userAvatar');
+                    nameEl.textContent = user.first_name + (user.last_name ? ' ' + user.last_name : '');
+                    if (user.photo_url) {
+                        avatarEl.innerHTML = `<img src="${user.photo_url}" alt="avatar" onerror="this.style.display='none'; this.parentNode.textContent='👤';">`;
+                    }
+                }
             }
         });
     </script>
 </body>
-
+</html>
